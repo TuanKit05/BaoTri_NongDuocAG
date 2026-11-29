@@ -1,0 +1,36 @@
+name: Pytest Access regression
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  business-rules:
+    name: Business rules and failure evidence (not full application)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pytest
+        run: python -m pip install -r Tests/pytest/requirements.txt
+      - name: Find Roslyn
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $compiler = & $vswhere -latest -products '*' -find 'MSBuild\**\Bin\Roslyn\csc.exe' | Select-Object -First 1
+          if (!$compiler) { throw 'Roslyn compiler was not found' }
+          "NONGDUOC_CSC=$compiler" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Run independent regression tests
+        run: python -m pytest -v --strict-markers --strict-config Tests/pytest/test_business.py Tests/pytest/test_customers.py Tests/pytest/test_failure_artifacts.py -m "not database" --junitxml=TestResults/pytest-ci.xml
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-evidence
+          path: TestResults/
+          if-no-files-found: warn
+          retention-days: 7
